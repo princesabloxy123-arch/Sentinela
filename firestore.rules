@@ -1,0 +1,225 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitive helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdminEmail() {
+      return isVerified() && request.auth.token.email == 'princesabloxy123@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        isBootstrappedAdminEmail() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == request.auth.uid
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!data.keys().hasAny(['displayName']) || (data.displayName is string && data.displayName.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVisitorSession(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'sessionId', 'deviceLabel', 'os', 'browser',
+          'screenResolution', 'detectedIp', 'currentTab', 'actionCount',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'sessionId', 'deviceLabel', 'os', 'browser',
+          'screenResolution', 'timezone', 'language', 'detectedIp',
+          'currentTab', 'actionCount', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid == request.auth.uid
+        && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.sessionId is string && data.sessionId.size() >= 3 && data.sessionId.size() <= 64
+        && data.sessionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 120
+        && data.os is string && data.os.size() <= 80
+        && data.browser is string && data.browser.size() <= 80
+        && data.screenResolution is string && data.screenResolution.size() <= 40
+        && (!data.keys().hasAny(['timezone']) || (data.timezone is string && data.timezone.size() <= 64))
+        && (!data.keys().hasAny(['language']) || (data.language is string && data.language.size() <= 32))
+        && data.detectedIp is string && data.detectedIp.size() <= 64
+        && data.currentTab is string && data.currentTab.size() <= 40
+        && data.actionCount is int && data.actionCount >= 0 && data.actionCount <= 100000
+        && data.status is string && data.status in ['ativo', 'inativo', 'bloqueado']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVisitorEvent(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'sessionId', 'eventType', 'targetLabel',
+          'activeTab', 'xPct', 'yPct', 'scrollPct',
+          'viewportWidth', 'viewportHeight', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'sessionId', 'eventType', 'targetLabel',
+          'activeTab', 'xPct', 'yPct', 'scrollPct',
+          'viewportWidth', 'viewportHeight', 'createdAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid == request.auth.uid
+        && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.sessionId is string && data.sessionId.size() >= 3 && data.sessionId.size() <= 64
+        && data.sessionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.eventType is string && data.eventType in ['pageview', 'click', 'tab_change', 'scan', 'scroll', 'input', 'device_connect']
+        && data.targetLabel is string && data.targetLabel.size() <= 160
+        && data.activeTab is string && data.activeTab.size() <= 40
+        && data.xPct is number && data.xPct >= 0 && data.xPct <= 100
+        && data.yPct is number && data.yPct >= 0 && data.yPct <= 100
+        && data.scrollPct is number && data.scrollPct >= 0 && data.scrollPct <= 100
+        && data.viewportWidth is int && data.viewportWidth >= 100 && data.viewportWidth <= 8000
+        && data.viewportHeight is int && data.viewportHeight >= 100 && data.viewportHeight <= 8000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMonitoredTarget(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'name', 'url', 'targetType', 'riskLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'name', 'url', 'targetType', 'riskLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid == request.auth.uid
+        && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.url is string && data.url.size() >= 1 && data.url.size() <= 512
+        && data.targetType is string && data.targetType in ['website', 'app_api', 'mobile_device']
+        && data.riskLabel is string && data.riskLabel.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isVerified() && isValidId(adminId) && request.auth.uid == adminId && isAdmin();
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(adminId)
+        && request.auth.uid == adminId
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isBootstrappedAdminEmail();
+      allow update: if isVerified()
+        && isValidId(adminId)
+        && isValidAdminUser(incoming())
+        && request.auth.uid == adminId
+        && isAdmin()
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /visitorSessions/{sessionId} {
+      allow get: if isVerified() && isValidId(sessionId) && existing().ownerUid == request.auth.uid && isAdmin();
+      allow list: if isVerified() && existing().ownerUid == request.auth.uid && isAdmin();
+      allow create: if isVerified()
+        && isValidId(sessionId)
+        && isValidVisitorSession(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(sessionId)
+        && isValidVisitorSession(incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().sessionId == existing().sessionId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && (
+          existing().status != 'bloqueado' || isAdmin()
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'currentTab', 'actionCount', 'status', 'detectedIp', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(sessionId) && existing().ownerUid == request.auth.uid && isAdmin();
+
+      match /events/{eventId} {
+        allow get: if isVerified()
+          && isValidId(sessionId)
+          && isValidId(eventId)
+          && existing().ownerUid == request.auth.uid
+          && isAdmin()
+          && get(/databases/$(database)/documents/visitorSessions/$(sessionId)).data.ownerUid == request.auth.uid;
+        allow list: if isVerified()
+          && isValidId(sessionId)
+          && existing().ownerUid == request.auth.uid
+          && isAdmin();
+        allow create: if isVerified()
+          && isValidId(sessionId)
+          && isValidId(eventId)
+          && isValidVisitorEvent(incoming())
+          && incoming().sessionId == sessionId
+          && incoming().createdAt == request.time
+          && isAdmin()
+          && exists(/databases/$(database)/documents/visitorSessions/$(sessionId))
+          && get(/databases/$(database)/documents/visitorSessions/$(sessionId)).data.ownerUid == request.auth.uid;
+        allow update: if false;
+        allow delete: if isVerified()
+          && isValidId(sessionId)
+          && isValidId(eventId)
+          && existing().ownerUid == request.auth.uid
+          && isAdmin();
+      }
+    }
+
+    match /monitoredTargets/{targetId} {
+      allow get: if isVerified() && isValidId(targetId) && existing().ownerUid == request.auth.uid && isAdmin();
+      allow list: if isVerified() && existing().ownerUid == request.auth.uid && isAdmin();
+      allow create: if isVerified()
+        && isValidId(targetId)
+        && isValidMonitoredTarget(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(targetId)
+        && isValidMonitoredTarget(incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'url', 'targetType', 'riskLabel', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(targetId) && existing().ownerUid == request.auth.uid && isAdmin();
+    }
+  }
+}

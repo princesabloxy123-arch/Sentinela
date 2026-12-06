@@ -1,0 +1,6 @@
+{
+  "name": "SentinelaWeb",
+  "description": "Plataforma de monitoramento de segurança em tempo real para sites, aplicativos e dispositivos móveis com mapa 3D de ameaças, análise de portas abertas, alertas via WhatsApp e geração de scripts de proteção.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

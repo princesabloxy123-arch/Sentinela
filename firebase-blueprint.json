@@ -1,0 +1,254 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Administrador verificado com permissão exclusiva ao painel SentinelaWeb e auditoria de visitantes.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID do usuário no Firebase Auth",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "E-mail verificado do administrador",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nome de exibição do administrador",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora do servidor de criação"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da última atualização"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "VisitorSession": {
+      "title": "VisitorSession",
+      "description": "Sessão de dispositivo visitante registrada no Terminal Net e sincronizada pelo administrador.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "UID do administrador proprietário do registro",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "Identificador único da sessão do visitante",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceLabel": {
+          "type": "string",
+          "description": "Descrição resumida do aparelho/navegador do visitante",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "os": {
+          "type": "string",
+          "description": "Sistema operacional detectado",
+          "maxLength": 80
+        },
+        "browser": {
+          "type": "string",
+          "description": "Navegador utilizado",
+          "maxLength": 80
+        },
+        "screenResolution": {
+          "type": "string",
+          "description": "Resolução da tela do visitante",
+          "maxLength": 40
+        },
+        "timezone": {
+          "type": "string",
+          "description": "Fuso horário do dispositivo",
+          "maxLength": 64
+        },
+        "language": {
+          "type": "string",
+          "description": "Idioma do navegador",
+          "maxLength": 32
+        },
+        "detectedIp": {
+          "type": "string",
+          "description": "Endereço IP detectado",
+          "maxLength": 64
+        },
+        "currentTab": {
+          "type": "string",
+          "description": "Última aba acessada no site",
+          "maxLength": 40
+        },
+        "actionCount": {
+          "type": "integer",
+          "description": "Total de interações capturadas"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ativo", "inativo", "bloqueado"],
+          "description": "Estado da sessão no SentinelaWeb"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "sessionId",
+        "deviceLabel",
+        "os",
+        "browser",
+        "screenResolution",
+        "detectedIp",
+        "currentTab",
+        "actionCount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VisitorEvent": {
+      "title": "VisitorEvent",
+      "description": "Frame individual da gravação de tela e ação do visitante dentro do site.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "eventType": {
+          "type": "string",
+          "enum": ["pageview", "click", "tab_change", "scan", "scroll", "input", "device_connect"]
+        },
+        "targetLabel": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "activeTab": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "xPct": {
+          "type": "number"
+        },
+        "yPct": {
+          "type": "number"
+        },
+        "scrollPct": {
+          "type": "number"
+        },
+        "viewportWidth": {
+          "type": "integer"
+        },
+        "viewportHeight": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "sessionId",
+        "eventType",
+        "targetLabel",
+        "activeTab",
+        "xPct",
+        "yPct",
+        "scrollPct",
+        "viewportWidth",
+        "viewportHeight",
+        "createdAt"
+      ]
+    },
+    "MonitoredTarget": {
+      "title": "MonitoredTarget",
+      "description": "Site, API ou dispositivo salvo na nuvem pelo administrador.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["website", "app_api", "mobile_device"]
+        },
+        "riskLabel": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerUid", "name", "url", "targetType", "riskLabel", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Lista fechada de administradores verificados do SentinelaWeb."
+    },
+    "/visitorSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/VisitorSession" },
+      "description": "Sessões de visitantes registradas e sincronizadas para auditoria administrativa."
+    },
+    "/visitorSessions/{sessionId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/VisitorEvent" },
+      "description": "Frames cronológicos de movimentação e gravação de tela de cada visitante."
+    },
+    "/monitoredTargets/{targetId}": {
+      "schema": { "$ref": "#/entities/MonitoredTarget" },
+      "description": "Sites, APIs e aparelhos monitorados sincronizados pelo administrador."
+    }
+  }
+}
