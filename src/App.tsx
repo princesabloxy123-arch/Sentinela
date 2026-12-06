@@ -3,7 +3,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Clock,
   Copy,
   Laptop,
   Link2,
@@ -23,7 +22,6 @@ import { ScriptsPanel } from './components/ScriptsPanel';
 import { WhatsAppMobilePanel } from './components/WhatsAppMobilePanel';
 import { ScanFloatingWindow } from './components/ScanFloatingWindow';
 import { AdminAcademyPanel } from './components/AdminAcademyPanel';
-import { TrialLockScreen } from './components/TrialLockScreen';
 import { recordVisitorEvent, registerVisitorSession } from './utils/visitorTracker';
 import {
   DEVICE_OS_GROUPS,
@@ -167,62 +165,8 @@ export default function App() {
   const [isSendingAlert, setIsSendingAlert] = useState<boolean>(false);
   const [alertError, setAlertError] = useState<string | undefined>();
 
-  // 20-minute tasting lock screen state (server-verified + React memory unlock token)
-  const [trialUnlockToken, setTrialUnlockToken] = useState<string | null>(null);
-  const [trialRemainingSec, setTrialRemainingSec] = useState<number>(1200);
-  const [trialLocked, setTrialLocked] = useState<boolean>(false);
-  const [trialUnlocked, setTrialUnlocked] = useState<boolean>(false);
-  const [trialPasscodeConfigured, setTrialPasscodeConfigured] = useState<boolean>(true);
-
   const urlInputRef = useRef<HTMLInputElement | null>(null);
   const tabSectionRef = useRef<HTMLElement | null>(null);
-
-  const refreshTrialStatus = useCallback(async () => {
-    try {
-      const headers: Record<string, string> = {};
-      if (trialUnlockToken) {
-        headers['x-trial-unlock'] = trialUnlockToken;
-      }
-      const res = await fetch('/api/trial/status', { headers });
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        remainingSeconds?: number;
-        locked?: boolean;
-        unlocked?: boolean;
-        passcodeConfigured?: boolean;
-      };
-      if (typeof data.remainingSeconds === 'number') {
-        setTrialRemainingSec(data.remainingSeconds);
-      }
-      setTrialLocked(Boolean(data.locked));
-      setTrialUnlocked(Boolean(data.unlocked));
-      setTrialPasscodeConfigured(Boolean(data.passcodeConfigured));
-    } catch {
-      // Fallback countdown continues in static environments
-    }
-  }, [trialUnlockToken]);
-
-  useEffect(() => {
-    void refreshTrialStatus();
-    const syncTimer = window.setInterval(() => {
-      void refreshTrialStatus();
-    }, 15000);
-    return () => window.clearInterval(syncTimer);
-  }, [refreshTrialStatus]);
-
-  useEffect(() => {
-    if (trialUnlocked || trialLocked) return;
-    const tick = window.setInterval(() => {
-      setTrialRemainingSec((prev) => {
-        if (prev <= 1) {
-          setTrialLocked(true);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(tick);
-  }, [trialUnlocked, trialLocked]);
 
   useEffect(() => {
     try {
@@ -931,27 +875,8 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Always-Visible Trial Countdown + Admin Quick Access + Primary CTA */}
+          {/* Zone 3: Admin Quick Access + Primary CTA */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1.5 sm:px-2.5 sm:py-2 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0 ${
-                trialUnlocked
-                  ? 'border-emerald-500/40 bg-emerald-950/35 text-emerald-300'
-                  : trialRemainingSec <= 120
-                  ? 'border-amber-500/60 bg-amber-950/40 text-amber-300'
-                  : 'border-sky-500/40 bg-sky-950/30 text-sky-200'
-              }`}
-              title="Tempo restante de degustação antes da tela de bloqueio"
-            >
-              <Clock className="h-3 w-3 shrink-0" />
-              <span>
-                {trialUnlocked
-                  ? 'Liberado'
-                  : `${String(Math.floor(trialRemainingSec / 60)).padStart(2, '0')}:${String(
-                      trialRemainingSec % 60,
-                    ).padStart(2, '0')}`}
-              </span>
-            </div>
             <button
               type="button"
               onClick={() => navigateToTab('admin')}
@@ -978,46 +903,37 @@ export default function App() {
 
         {/* Mobile / Tablet Top Nav Strip */}
         <nav
-          className="flex items-center justify-between gap-4 overflow-x-auto border-t border-slate-800/80 px-4 py-2 lg:hidden"
+          className="flex items-center gap-4 overflow-x-auto border-t border-slate-800/80 px-4 py-2 lg:hidden"
           aria-label="Menu rápido"
         >
-          <div className="flex items-center gap-4">
-            {HEADER_TABS.map((tab) => {
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => navigateToTab(tab.id)}
-                  className={`border-b-2 pb-0.5 text-xs font-medium whitespace-nowrap shrink-0 ${
-                    isActive
-                      ? 'border-sky-500 text-slate-100'
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => navigateToTab('admin')}
-              className={`border-b-2 pb-0.5 text-xs font-medium whitespace-nowrap shrink-0 ${
-                activeTab === 'admin'
-                  ? 'border-sky-500 text-sky-300'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Painel Admin
-            </button>
-          </div>
-          <span className="shrink-0 font-mono text-[11px] text-sky-300 tabular-nums">
-            {trialUnlocked
-              ? 'Acesso Liberado'
-              : `Degustação: ${String(Math.floor(trialRemainingSec / 60)).padStart(2, '0')}:${String(
-                  trialRemainingSec % 60,
-                ).padStart(2, '0')}`}
-          </span>
+          {HEADER_TABS.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => navigateToTab(tab.id)}
+                className={`border-b-2 pb-0.5 text-xs font-medium whitespace-nowrap shrink-0 ${
+                  isActive
+                    ? 'border-sky-500 text-slate-100'
+                    : 'border-transparent text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => navigateToTab('admin')}
+            className={`border-b-2 pb-0.5 text-xs font-medium whitespace-nowrap shrink-0 ${
+              activeTab === 'admin'
+                ? 'border-sky-500 text-sky-300'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Painel Admin
+          </button>
         </nav>
       </header>
 
@@ -1701,19 +1617,6 @@ export default function App() {
               onFocusScanner={focusScannerInsideGlobe}
               onOpenMonitoringTab={(tab) => navigateToTab(tab)}
               onConnectCurrentDevice={handleConnectCurrentDevice}
-              onTriggerLockPreview={() => {
-                setTrialUnlockToken(null);
-                setTrialUnlocked(false);
-                setTrialRemainingSec(0);
-                setTrialLocked(true);
-              }}
-              onResetTrial={() => {
-                setTrialUnlockToken(null);
-                setTrialUnlocked(false);
-                setTrialLocked(false);
-                setTrialRemainingSec(1200);
-                void refreshTrialStatus();
-              }}
               onSyncTargetTelemetry={(info) => {
                 setTargets((prev) => {
                   const id = info.devicePairCode ? `device-${info.devicePairCode}` : `remed-${info.label}`;
@@ -1829,23 +1732,6 @@ export default function App() {
           navigateToTab(tab);
         }}
       />
-
-      {trialLocked && !trialUnlocked && (
-        <TrialLockScreen
-          passcodeConfigured={trialPasscodeConfigured}
-          onUnlocked={(token) => {
-            setTrialUnlockToken(token);
-            setTrialUnlocked(true);
-            setTrialLocked(false);
-            setTrialPasscodeConfigured(true);
-            void recordVisitorEvent({
-              eventType: 'click',
-              targetLabel: 'Tela desbloqueada com senha após degustação',
-              activeTab,
-            });
-          }}
-        />
-      )}
     </div>
   );
 }

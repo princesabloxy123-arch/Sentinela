@@ -24,16 +24,17 @@ git push -u origin main
 ```bash
 npm install -g firebase-tools
 firebase login
-npm install
+npm install --legacy-peer-deps
 npm run build
 firebase deploy --only hosting,firestore
 ```
 
 ## 4. Publicação Automática no GitHub Actions
-O arquivo `.github/workflows/firebase-hosting.yml` já está pronto no projeto.
-1. No GitHub, abra **Settings -> Secrets and variables -> Actions**.
-2. Crie o segredo `FIREBASE_SERVICE_ACCOUNT_DAZZLING_DECORATOR_X01DL` usando a chave JSON gerada em **Firebase Console -> Configurações do Projeto -> Contas de Serviço** (ou rodando `firebase init hosting:github`).
-3. Todo `git push origin main` fará `npm run build` e publicará automaticamente em Firebase Hosting.
+O arquivo `.github/workflows/firebase-hosting.yml` já está pronto no projeto (sem `cache: 'npm'`, pois o repositório não usa `package-lock.json`, e com botão manual `workflow_dispatch`).
+1. No **Firebase Console**, abra **Build -> Hosting -> Começar** pelo menos uma vez para ativar o site padrão do projeto.
+2. No GitHub, abra **Settings -> Secrets and variables -> Actions**.
+3. Crie o segredo com a chave JSON da Conta de Serviço (ex.: `FIREBASE_SERVICE_ACCOUNT_SENTINELA_E6A41` no seu projeto).
+4. Todo `git push` em `main`/`master` (ou clique em **Actions -> Run workflow**) fará `npm run build` e publicará automaticamente em Firebase Hosting.
 
 ## 5. Observação sobre Backend Node.js (`/api/*`)
 - O **Firebase Hosting** publica o frontend estático (`dist/`), o **Firestore** e o **Firebase Auth**.

@@ -57,7 +57,8 @@ const SNIPPETS: Array<{ id: string; title: string; filename: string; desc: strin
     content: `name: Deploy SentinelaWeb to Firebase Hosting
 on:
   push:
-    branches: [main]
+    branches: [main, master]
+  workflow_dispatch:
 jobs:
   build_and_deploy:
     runs-on: ubuntu-latest
@@ -66,13 +67,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
-      - run: npm install
+      - run: npm install --legacy-peer-deps
       - run: npm run build
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: \${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: \${{ secrets.FIREBASE_SERVICE_ACCOUNT_DAZZLING_DECORATOR_X01DL }}
+          firebaseServiceAccount: \${{ secrets.FIREBASE_SERVICE_ACCOUNT_${FIREBASE_PROJECT_ID.toUpperCase().replace(/[^A-Z0-9]+/g, '_')} }}
           channelId: live
           projectId: ${FIREBASE_PROJECT_ID}`,
   },
@@ -92,7 +92,7 @@ git push -u origin main
 # 2) Publicar manual no Firebase Hosting + Firestore
 npm install -g firebase-tools
 firebase login
-npm install
+npm install --legacy-peer-deps
 npm run build
 firebase deploy --only hosting,firestore`,
   },
@@ -113,11 +113,11 @@ firebase deploy --only hosting,firestore`,
 # Obs. Cloudflare: mantenha o Proxy DESLIGADO (nuvem cinza / DNS Only)
 # até o certificado HTTPS do Firebase ser emitido.
 
-# 2) ARQUIVO public/ads.txt (substitua pelo seu ID de Editor AdSense)
-google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0
+# 2) ARQUIVO public/ads.txt (já ativo no projeto)
+google.com, pub-3548110360380961, DIRECT, f08c47fec0942fa0
 
-# 3) VARIÁVEL DE BUILD PARA VERIFICAÇÃO AUTOMÁTICA DO ADSENSE
-VITE_ADSENSE_CLIENT="ca-pub-XXXXXXXXXXXXXXXX"`,
+# 3) TAG ADSENSE NO <head> DO index.html (já ativa)
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3548110360380961" crossorigin="anonymous"></script>`,
   },
 ];
 

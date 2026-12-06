@@ -1,3 +1,1 @@
-# Arquivo ads.txt para Google AdSense (Firebase Hosting / Servidor Node)
-# Descomente a linha abaixo e substitua pub-XXXXXXXXXXXXXXXX pelo seu ID de Editor (Publisher ID) do AdSense:
-# google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0
+google.com, pub-3548110360380961, DIRECT, f08c47fec0942fa0

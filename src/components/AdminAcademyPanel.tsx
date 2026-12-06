@@ -104,8 +104,6 @@ export interface AdminAcademyPanelProps {
   onFocusScanner?: () => void;
   onOpenMonitoringTab?: (tab: 'ataques' | 'portas' | 'vulnerabilidades' | 'scripts' | 'whatsapp') => void;
   onConnectCurrentDevice?: () => Promise<void>;
-  onTriggerLockPreview?: () => void;
-  onResetTrial?: () => void;
   onSyncTargetTelemetry?: (info: {
     label: string;
     isDevice: boolean;
@@ -182,8 +180,6 @@ export function AdminAcademyPanel({
   onFocusScanner,
   onOpenMonitoringTab,
   onConnectCurrentDevice,
-  onTriggerLockPreview,
-  onResetTrial,
   onSyncTargetTelemetry,
 }: AdminAcademyPanelProps) {
   // Admin Bearer token is kept strictly in React memory (never localStorage/sessionStorage)
@@ -212,13 +208,6 @@ export function AdminAcademyPanel({
   const [opResult, setOpResult] = useState<RemediationPayload | null>(null);
   const [opCopied, setOpCopied] = useState<boolean>(false);
   const [focusedVisitorSessionId, setFocusedVisitorSessionId] = useState<string | null>(null);
-
-  // 20-minute trial lock admin configuration state
-  const [trialPassConfigured, setTrialPassConfigured] = useState<boolean>(false);
-  const [trialViaEnv, setTrialViaEnv] = useState<boolean>(false);
-  const [trialNewPass, setTrialNewPass] = useState<string>('');
-  const [trialNotice, setTrialNotice] = useState<string | undefined>();
-  const [trialBusy, setTrialBusy] = useState<boolean>(false);
 
   // Interactive terminal state
   const liveTerminalRef = useRef<HTMLDivElement | null>(null);
@@ -289,66 +278,6 @@ export function AdminAcademyPanel({
   useEffect(() => {
     void refreshAdminStatus();
   }, []);
-
-  useEffect(() => {
-    if (!adminToken) return;
-    void fetch('/api/admin/trial-config', {
-      headers: { Authorization: `Bearer ${adminToken}` },
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { passcodeConfigured?: boolean; viaEnv?: boolean } | null) => {
-        if (data) {
-          setTrialPassConfigured(Boolean(data.passcodeConfigured));
-          setTrialViaEnv(Boolean(data.viaEnv));
-        }
-      })
-      .catch(() => {});
-  }, [adminToken]);
-
-  const handleTrialAdminAction = async (
-    action: 'set_passcode' | 'force_lock' | 'reset_all',
-  ) => {
-    if (!adminToken) return;
-    setTrialBusy(true);
-    setTrialNotice(undefined);
-    try {
-      const res = await fetch('/api/admin/trial-config', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({
-          action,
-          password: action === 'set_passcode' ? trialNewPass.trim() : undefined,
-        }),
-      });
-      if (res.status === 401) {
-        setAdminToken(null);
-        setAuthError('Sessão administrativa expirada. Faça login novamente.');
-        return;
-      }
-      const data = (await res.json()) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Erro ao configurar degustação.');
-      }
-      if (action === 'set_passcode') {
-        setTrialPassConfigured(true);
-        setTrialNewPass('');
-        setTrialNotice('Senha da tela de bloqueio salva com segurança no servidor.');
-      } else if (action === 'force_lock') {
-        setTrialNotice('Tela de bloqueio ativada.');
-        if (onTriggerLockPreview) onTriggerLockPreview();
-      } else if (action === 'reset_all') {
-        setTrialNotice('Contagem de 20 minutos reiniciada para todas as sessões.');
-        if (onResetTrial) onResetTrial();
-      }
-    } catch (err) {
-      setTrialNotice(err instanceof Error ? err.message : 'Erro na operação.');
-    } finally {
-      setTrialBusy(false);
-    }
-  };
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -745,78 +674,6 @@ export function AdminAcademyPanel({
             <span>Bloquear Painel</span>
           </button>
         </div>
-      </div>
-
-      {/* 20-Minute Trial & Lock Screen Control Strip */}
-      <div className="rounded-xl border border-slate-800 bg-[#0B0F17] p-4 space-y-3">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <p className="flex items-center gap-2 text-xs font-semibold text-slate-100">
-              <Lock className="h-3.5 w-3.5 text-amber-400" />
-              <span>Controle da Degustação (20 min) & Tela de Bloqueio</span>
-              <span
-                className={`rounded px-2 py-0.5 text-[10px] font-medium ${
-                  trialPassConfigured
-                    ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-500/30'
-                    : 'bg-amber-950/50 text-amber-300 border border-amber-500/30'
-                }`}
-              >
-                {trialViaEnv
-                  ? 'Senha ativa via TRIAL_UNLOCK_PASSCODE'
-                  : trialPassConfigured
-                  ? 'Senha de bloqueio configurada'
-                  : 'Defina a senha de desbloqueio'}
-              </span>
-            </p>
-            <p className="mt-1 text-[11px] text-slate-400">
-              Visitantes navegam por 20 minutos; ao terminar o tempo, a tela bloqueia exigindo a senha de desbloqueio configurada no servidor.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {!trialViaEnv && (
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="password"
-                  value={trialNewPass}
-                  onChange={(e) => setTrialNewPass(e.target.value)}
-                  placeholder="Nova senha do bloqueio"
-                  className="w-44 rounded-lg border border-slate-700 bg-[#111827] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  disabled={trialBusy || trialNewPass.trim().length < 6}
-                  onClick={() => void handleTrialAdminAction('set_passcode')}
-                  className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-45"
-                >
-                  Salvar Senha
-                </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              disabled={trialBusy}
-              onClick={() => void handleTrialAdminAction('force_lock')}
-              className="rounded-lg border border-amber-500/45 bg-amber-950/30 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-950/50 disabled:opacity-50"
-            >
-              Testar Tela de Bloqueio Agora
-            </button>
-
-            <button
-              type="button"
-              disabled={trialBusy}
-              onClick={() => void handleTrialAdminAction('reset_all')}
-              className="rounded-lg border border-slate-700 bg-[#111827] px-3 py-1.5 text-xs text-slate-300 hover:text-white disabled:opacity-50"
-            >
-              Reiniciar 20 min
-            </button>
-          </div>
-        </div>
-
-        {trialNotice && (
-          <p className="text-[11px] text-sky-300">{trialNotice}</p>
-        )}
       </div>
 
       {/* Main Split: Left Lesson Selector + Right Interactive Content */}
