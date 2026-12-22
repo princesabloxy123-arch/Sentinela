@@ -24,6 +24,11 @@ import { ScanFloatingWindow } from './components/ScanFloatingWindow';
 import { AdminAcademyPanel } from './components/AdminAcademyPanel';
 import { recordVisitorEvent, registerVisitorSession } from './utils/visitorTracker';
 import {
+  buildStackScriptsFromTelemetry,
+  prepareWhatsAppLinkLocal,
+  runBrowserScan,
+} from './utils/clientScanner';
+import {
   DEVICE_OS_GROUPS,
   type AttackVector,
   type MonitoredTarget,
@@ -56,6 +61,11 @@ const WORKSPACE_TABS: Array<{ id: ActiveTab; label: string }> = [
   { id: 'vulnerabilidades', label: 'Vulnerabilidades' },
   { id: 'scripts', label: 'Scripts Prontos' },
 ];
+
+function isJsonResponse(res: Response): boolean {
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  return ct.includes('application/json');
+}
 
 function getSeverityTextColor(severity: SeverityLevel): string {
   switch (severity) {
@@ -228,30 +238,69 @@ export default function App() {
             openPorts,
           }),
         });
-        const data = (await res.json()) as {
-          digits?: string;
-          message?: string;
-          waLink?: string;
-          error?: string;
-        };
-        if (!res.ok || !data.waLink || !data.message || !data.digits) {
-          throw new Error(data.error || 'Erro ao formatar alerta WhatsApp.');
+
+        let payload: { digits: string; message: string; waLink: string };
+        if (isJsonResponse(res)) {
+          const data = (await res.json()) as {
+            digits?: string;
+            message?: string;
+            waLink?: string;
+            error?: string;
+          };
+          if (!res.ok || !data.waLink || !data.message || !data.digits) {
+            throw new Error(data.error || 'Erro ao formatar alerta WhatsApp.');
+          }
+          payload = { digits: data.digits, message: data.message, waLink: data.waLink };
+        } else {
+          payload = prepareWhatsAppLinkLocal({
+            phone: digits,
+            targetName: target.name,
+            url: target.telemetry?.normalizedUrl ?? target.url,
+            severity,
+            summary: target.analysis?.summary,
+            openPorts,
+          });
         }
 
         const newLog: WhatsAppAlertLog = {
           id: `zap-${Date.now()}`,
           targetId: target.id,
           targetName: target.name,
-          phone: data.digits,
+          phone: payload.digits,
           severity,
-          message: data.message,
+          message: payload.message,
           timestamp: new Date().toISOString(),
-          waLink: data.waLink,
+          waLink: payload.waLink,
           status: 'pronto_para_envio',
         };
         setAlertLogs((prev) => [newLog, ...prev].slice(0, 20));
       } catch (err) {
-        setAlertError(err instanceof Error ? err.message : 'Erro ao preparar alerta.');
+        try {
+          const fallback = prepareWhatsAppLinkLocal({
+            phone: digits,
+            targetName: target.name,
+            url: target.telemetry?.normalizedUrl ?? target.url,
+            severity,
+            summary: target.analysis?.summary,
+            openPorts,
+          });
+          setAlertLogs((prev) => [
+            {
+              id: `zap-${Date.now()}`,
+              targetId: target.id,
+              targetName: target.name,
+              phone: fallback.digits,
+              severity,
+              message: fallback.message,
+              timestamp: new Date().toISOString(),
+              waLink: fallback.waLink,
+              status: 'pronto_para_envio' as const,
+            },
+            ...prev,
+          ].slice(0, 20));
+        } catch {
+          setAlertError(err instanceof Error ? err.message : 'Erro ao preparar alerta.');
+        }
       }
     },
     [whatsappPhone],
@@ -285,40 +334,90 @@ export default function App() {
       }
 
       try {
-        const res = await fetch('/api/scan', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            url: params.url,
-            targetType: params.type,
-            stack: params.stack,
-            deviceModel: params.deviceModel,
-            deviceOs: params.deviceOs,
-          }),
-        });
-
-        const data = (await res.json()) as {
+        let data: {
           telemetry?: NetworkTelemetry;
           analysis?: SecurityAnalysis;
           analysisError?: string;
           error?: string;
-        };
+        } | null = null;
+        let shouldUseBrowserFallback = false;
 
-        if (!res.ok || !data.telemetry) {
-          throw new Error(data.error || 'Não foi possível concluir a varredura.');
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 22000);
+        try {
+          const res = await fetch('/api/scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              url: params.url,
+              targetType: params.type,
+              stack: params.stack,
+              deviceModel: params.deviceModel,
+              deviceOs: params.deviceOs,
+            }),
+          });
+
+          if (!isJsonResponse(res)) {
+            // Static-only hosting (e.g. Firebase Hosting rewrites /api/* to index.html)
+            shouldUseBrowserFallback = true;
+          } else {
+            data = (await res.json()) as {
+              telemetry?: NetworkTelemetry;
+              analysis?: SecurityAnalysis;
+              analysisError?: string;
+              error?: string;
+            };
+            if (!res.ok || !data.telemetry) {
+              throw new Error(data.error || 'Não foi possível concluir a varredura.');
+            }
+          }
+        } catch (fetchErr) {
+          if (
+            fetchErr instanceof Error &&
+            (fetchErr.name === 'AbortError' || fetchErr instanceof TypeError)
+          ) {
+            shouldUseBrowserFallback = true;
+          } else if (data && !data.telemetry) {
+            throw fetchErr;
+          } else if (
+            fetchErr instanceof Error &&
+            fetchErr.message &&
+            !fetchErr.message.includes('JSON')
+          ) {
+            throw fetchErr;
+          } else {
+            shouldUseBrowserFallback = true;
+          }
+        } finally {
+          window.clearTimeout(timeoutId);
         }
+
+        if (shouldUseBrowserFallback || !data?.telemetry) {
+          const browserResult = await runBrowserScan({
+            url: params.url,
+            targetType: params.type,
+            stack: params.stack,
+          });
+          data = {
+            telemetry: browserResult.telemetry,
+            analysis: browserResult.analysis,
+          };
+        }
+
+        const telemetry = data.telemetry!;
 
         void recordVisitorEvent({
           eventType: 'scan',
-          targetLabel: `Varredura: ${data.telemetry.hostname} (${params.type})`,
+          targetLabel: `Varredura: ${telemetry.hostname} (${params.type})`,
           activeTab,
         });
 
         const nowIso = new Date().toISOString();
         const targetObj: MonitoredTarget = {
           id: params.existingId ?? `tgt-${Date.now()}`,
-          name: params.name || params.deviceModel || data.telemetry.hostname,
-          url: data.telemetry.normalizedUrl,
+          name: params.name || params.deviceModel || telemetry.hostname,
+          url: telemetry.normalizedUrl,
           type: params.type,
           stack: params.stack,
           deviceModel: params.deviceModel,
@@ -326,7 +425,7 @@ export default function App() {
           autoMonitor: true,
           createdAt: nowIso,
           lastScanAt: nowIso,
-          telemetry: data.telemetry,
+          telemetry,
           analysis: data.analysis,
           analysisError: data.analysisError,
         };
@@ -360,13 +459,15 @@ export default function App() {
           );
         }
         setScanFloatOpen(false);
+        return true;
       } catch (err) {
         setScanError(err instanceof Error ? err.message : 'Erro inesperado ao escanear alvo.');
+        return false;
       } finally {
         setIsScanning(false);
       }
     },
-    [autoAlertEnabled, whatsappPhone, triggerWhatsAppPrepare],
+    [autoAlertEnabled, whatsappPhone, triggerWhatsAppPrepare, activeTab],
   );
 
 
@@ -378,7 +479,7 @@ export default function App() {
       return;
     }
     if (!urlInput.trim()) return;
-    await runScan({
+    const ok = await runScan({
       name: targetType === 'mobile_device' && deviceModelInput.trim() ? deviceModelInput.trim() : undefined,
       url: urlInput.trim(),
       type: targetType,
@@ -386,8 +487,10 @@ export default function App() {
       deviceModel: targetType === 'mobile_device' ? deviceModelInput.trim() || 'Device Monitorado' : undefined,
       deviceOs: targetType === 'mobile_device' ? deviceOsInput : undefined,
     });
-    setUrlInput('');
-    setDeviceModelInput('');
+    if (ok) {
+      setUrlInput('');
+      setDeviceModelInput('');
+    }
   };
 
   const handleGenerateScripts = async (stack: StackOption) => {
@@ -396,17 +499,28 @@ export default function App() {
     setScriptError(undefined);
 
     try {
-      const res = await fetch('/api/generate-scripts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          telemetry: activeTarget.telemetry,
-          stack,
-        }),
-      });
-      const data = (await res.json()) as { scripts?: SecurityScript[]; error?: string };
-      if (!res.ok || !data.scripts) {
-        throw new Error(data.error || 'Erro ao gerar scripts.');
+      let scripts: SecurityScript[] | undefined;
+      try {
+        const res = await fetch('/api/generate-scripts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            telemetry: activeTarget.telemetry,
+            stack,
+          }),
+        });
+        if (isJsonResponse(res)) {
+          const data = (await res.json()) as { scripts?: SecurityScript[]; error?: string };
+          if (res.ok && data.scripts && data.scripts.length > 0) {
+            scripts = data.scripts;
+          }
+        }
+      } catch {
+        // Fallback below
+      }
+
+      if (!scripts) {
+        scripts = buildStackScriptsFromTelemetry(activeTarget.telemetry, stack);
       }
 
       setTargets((prev) =>
@@ -416,7 +530,7 @@ export default function App() {
                 ...t,
                 stack,
                 analysis: t.analysis
-                  ? { ...t.analysis, securityScripts: data.scripts! }
+                  ? { ...t.analysis, securityScripts: scripts! }
                   : undefined,
               }
             : t,
@@ -577,6 +691,12 @@ export default function App() {
         }),
       });
 
+      if (!isJsonResponse(res)) {
+        throw new Error(
+          'A conexão direta de dispositivo precisa do servidor Node.js ativo. No Firebase Hosting estático, use a varredura de domínio/URL ou abra o endereço do servidor completo.',
+        );
+      }
+
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Erro ao conectar dispositivo.');
@@ -596,7 +716,7 @@ export default function App() {
     } finally {
       setIsScanning(false);
     }
-  }, [pairCode, deviceModelInput, deviceOsInput, upsertPairedDeviceResult]);
+  }, [pairCode, deviceModelInput, deviceOsInput, upsertPairedDeviceResult, activeTab]);
 
   const handleCheckPairedDevice = useCallback(
     async (code: string, openFloating = true) => {

@@ -20,6 +20,10 @@ import type {
   TargetType,
   TlsInfo,
 } from './src/types/security.ts';
+import {
+  buildSecurityAnalysisFromTelemetry,
+  buildStackScriptsFromTelemetry,
+} from './src/utils/clientScanner.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
@@ -226,7 +230,7 @@ async function lookupGeoIp(ip: string): Promise<GeoLocationInfo> {
   try {
     const res = await fetch(
       `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,countryCode,regionName,city,lat,lon,isp,org,as,query`,
-      { signal: AbortSignal.timeout(3500) },
+      { signal: AbortSignal.timeout(2500) },
     );
     if (res.ok) {
       const data = (await res.json()) as Record<string, unknown>;
@@ -251,7 +255,7 @@ async function lookupGeoIp(ip: string): Promise<GeoLocationInfo> {
 
   try {
     const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
-      signal: AbortSignal.timeout(3500),
+      signal: AbortSignal.timeout(2500),
     });
     if (res.ok) {
       const data = (await res.json()) as Record<string, unknown>;
@@ -399,7 +403,7 @@ async function collectTargetTelemetry(
         const res = await fetch(url.toString(), {
           method: 'GET',
           redirect: 'manual',
-          signal: AbortSignal.timeout(6000),
+          signal: AbortSignal.timeout(4500),
           headers: {
             'User-Agent': 'SentinelaWeb-SecurityMonitor/1.0',
           },
@@ -502,15 +506,30 @@ function formatGeminiError(err: unknown): string {
   return 'Não foi possível concluir a análise complementar neste momento. Os dados reais de rede foram coletados normalmente.';
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timeout (${ms}ms)`)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 async function generateContentWithRetry(
   ai: GoogleGenAI,
   contents: string,
   responseSchema: Record<string, unknown>,
 ) {
-  const attempts: Array<{ model: string; thinkingLevel: ThinkingLevel; delayMs: number }> = [
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, delayMs: 0 },
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, delayMs: 800 },
-    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, delayMs: 500 },
+  const attempts: Array<{ model: string; thinkingLevel: ThinkingLevel; timeoutMs: number; delayMs: number }> = [
+    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 8500, delayMs: 0 },
+    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, timeoutMs: 10000, delayMs: 300 },
   ];
 
   let lastError: unknown;
@@ -519,18 +538,22 @@ async function generateContentWithRetry(
       await new Promise((r) => setTimeout(r, attempt.delayMs));
     }
     try {
-      return await ai.models.generateContent({
-        model: attempt.model,
-        contents,
-        config: {
-          thinkingConfig: { thinkingLevel: attempt.thinkingLevel },
-          responseMimeType: 'application/json',
-          responseSchema,
-        },
-      });
+      return await withTimeout(
+        ai.models.generateContent({
+          model: attempt.model,
+          contents,
+          config: {
+            thinkingConfig: { thinkingLevel: attempt.thinkingLevel },
+            responseMimeType: 'application/json',
+            responseSchema,
+          },
+        }),
+        attempt.timeoutMs,
+        attempt.model,
+      );
     } catch (err) {
       lastError = err;
-      if (!isTransientGeminiError(err)) {
+      if (!isTransientGeminiError(err) && !/timeout/i.test(String(err))) {
         throw err;
       }
     }
@@ -765,6 +788,7 @@ async function startServer() {
           os: typeof body.deviceOs === 'string' ? body.deviceOs.slice(0, 60) : undefined,
         });
       } catch (err) {
+        analysis = buildSecurityAnalysisFromTelemetry(telemetry, targetType, stack);
         analysisError = formatGeminiError(err);
       }
 
@@ -789,8 +813,12 @@ async function startServer() {
       }
 
       const stack: StackOption = body.stack && body.stack in STACK_LABELS ? body.stack : 'nodejs_express';
-      const scripts = await generateStackScriptsWithGemini(body.telemetry, stack);
-      res.json({ scripts });
+      try {
+        const scripts = await generateStackScriptsWithGemini(body.telemetry, stack);
+        res.json({ scripts });
+      } catch {
+        res.json({ scripts: buildStackScriptsFromTelemetry(body.telemetry, stack) });
+      }
     } catch (err) {
       res.status(503).json({ error: formatGeminiError(err) });
     }
@@ -982,6 +1010,7 @@ async function startServer() {
         });
         analysisError = undefined;
       } catch (err) {
+        analysis = buildSecurityAnalysisFromTelemetry(telemetry, 'mobile_device', stack);
         analysisError = formatGeminiError(err);
       }
     }
